@@ -1,0 +1,51 @@
+name: Сборка Windows (.exe)
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Скачать код репозитория
+        uses: actions/checkout@v4
+
+      - name: Установить Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Установить зависимости приложения
+        run: npm install
+
+      - name: Собрать веб-интерфейс (Vite)
+        run: npm run build
+
+      - name: Установить Electron и сборщик Windows
+        run: npm install --no-save electron electron-builder
+
+      - name: Подготовить main entry для Electron
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.main='electron/main.cjs';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');"
+
+      - name: Собрать Windows .exe (portable и установщик)
+        run: npx electron-builder --config electron-builder.json --win --publish never
+
+      - name: Загрузить готовый .exe в артефакты GitHub
+        uses: actions/upload-artifact@v4
+        with:
+          name: Neothesia-Learning-Windows-exe
+          path: release/*.exe
+          if-no-files-found: error
+
+      - name: Опубликовать в Releases (для тегов v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe
