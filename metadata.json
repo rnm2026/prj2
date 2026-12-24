@@ -1,0 +1,6 @@
+{
+  "name": "Неотезия — Обучение",
+  "description": "Интерактивный пиано-тренажёр с режимом обучения по MIDI, подсветкой аккордов, светлыми розовыми, серой и мятной темами и любимыми персонажами.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

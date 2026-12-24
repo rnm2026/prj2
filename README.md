@@ -1,19 +1,49 @@
-![Neothesia Baner](https://i.imgur.com/QfdMwMI.png)
+# Неотезия — Обучение (Windows)
 
-# Neothesia
-Opensource Synthesia was abandoned in favour of [closed source commercial project](https://www.synthesiagame.com/)  
-Goal of this project is to bring back Opensource Synthesia to live, and make it look and work as good (or even better) than commercial Synthesia.
+Пиано-тренажёр с режимом обучения по MIDI (ожидание нужной клавиши и аккордов), светлыми розовыми, серой и мятной темами, любимыми персонажами (Барби, Чебурашка, Крокодил Гена, Медведь из «Маши», Мишка-шутник с приколами, Дед Мороз) и набором детских и классических мелодий.
 
-If you have any questions, feel free to join my Discord
+## Как собрать готовый `.exe` для Windows на GitHub (без установки программ)
 
-[<img alt="Discord" src="https://img.shields.io/discord/273176778946641920?logo=discord&style=for-the-badge">](https://discord.gg/sgeZuVA)
-## First Working Prototype
-[![IMG](https://i.snag.gy/F8SCbv.jpg)](https://youtu.be/ReE9nVuMCSE)
-[Video](https://youtu.be/ReE9nVuMCSE)
-[![Video](https://i.imgur.com/1R5uOnA.png)](https://youtu.be/ReE9nVuMCSE)
+1. Нажмите кнопку **GitHub** в чате (или скачайте проект архивом и загрузите в свой репозиторий на GitHub).
+2. После отправки кода откройте в репозитории вкладку **Actions**.
+3. Автоматически запустится сборка **«Сборка Windows (.exe)»** (её также можно запустить вручную кнопкой **Run workflow**).
+4. Через 2–4 минуты откройте завершённый запуск и скачайте архив **`Neothesia-Learning-Windows-exe`** из блока **Artifacts**.
+5. Внутри будут два файла:
+   - `portable.exe` — запускается сразу, даже без установки;
+   - `nsis.exe` — обычный установщик с ярлыком на рабочем столе.
 
-## Thanks to
-- [WGPU](https://wgpu.rs/)
-- [Linthesia](https://github.com/linthesia/linthesia)
-- [Synthesia](https://github.com/johndpope/pianogame)
-- [Simon's MIDIVisualizer](https://github.com/kosua20/MIDIVisualizer)
+Поддержка USB MIDI-клавиатур в Windows включается автоматически!
+
+## Локальный запуск и сборка на своём ПК
+
+```bash
+npm install
+npm run dev
+```
+
+Сборка `.exe` локально на Windows:
+
+```bash
+npm run build
+npm install --no-save electron electron-builder
+npx electron-builder --config electron-builder.json --win --publish never
+```
+
+## Встроенные мелодии
+
+- Чижик-пыжик
+- В траве сидел кузнечик
+- Маленькой ёлочке холодно зимой
+- Собачий вальс
+- С днём рождения!
+- Бубенцы (Jingle Bells)
+- Во поле берёза стояла
+- Спи, моя радость, усни (колыбельная)
+- В лесу родилась ёлочка
+- Маленькая звёздочка
+- Два весёлых гуся
+- Тренировка аккордов
+- Ода к радости
+- К Элизе (фрагмент)
+
+Любые свои `.mid` файлы также можно загрузить кнопкой **«Загрузить MIDI»**.
