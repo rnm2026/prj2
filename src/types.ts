@@ -20,7 +20,7 @@ export type HandFilter = 'both' | 'right' | 'left';
 export type NoteLabelMode = 'solfege' | 'letter' | 'off';
 export type KeyboardRangeId = 'compact' | 'standard' | 'wide' | 'full';
 export type AudioOutputMode = 'synth' | 'gm';
-export type GmInstrumentId = 'piano' | 'accordion' | 'celesta';
+export type GmInstrumentId = 'piano' | 'celesta' | 'organ';
 
 export interface ThemePalette {
   id: ThemeId;

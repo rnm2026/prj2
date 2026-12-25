@@ -75,9 +75,16 @@ function loadSettings(): AppSettings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const validGm =
+      parsed.gmInstrument === 'piano' ||
+      parsed.gmInstrument === 'celesta' ||
+      parsed.gmInstrument === 'organ'
+        ? parsed.gmInstrument
+        : 'piano';
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      gmInstrument: validGm,
       userGender: parsed.userGender === 'boy' ? 'boy' : 'girl',
       themeId: parsed.themeId && THEMES[parsed.themeId] ? parsed.themeId : DEFAULT_SETTINGS.themeId,
     };
@@ -695,7 +702,7 @@ export default function App() {
     pianoAudio.setOutputConfig(
       settings.audioOutput,
       settings.gmInstrument,
-      preferred ? preferred.output : null
+      preferred
     );
   }, [settings.audioOutput, settings.gmInstrument, settings.midiOutputId, midiOutputs]);
 
