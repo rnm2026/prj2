@@ -60,6 +60,7 @@ interface PianoStageProps {
   theme: ThemePalette;
   playMode: PlayMode;
   handFilter: HandFilter;
+  highlightGameKeys: boolean;
   noteLabelMode: NoteLabelMode;
   showPcKeys: boolean;
   minMidi: number;
@@ -125,6 +126,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   theme,
   playMode,
   handFilter,
+  highlightGameKeys,
   noteLabelMode,
   showPcKeys,
   minMidi,
@@ -159,6 +161,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     theme,
     playMode,
     handFilter,
+    highlightGameKeys,
     noteLabelMode,
     minMidi,
     maxMidi,
@@ -174,6 +177,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     theme,
     playMode,
     handFilter,
+    highlightGameKeys,
     noteLabelMode,
     minMidi,
     maxMidi,
@@ -217,10 +221,51 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   const whiteKeys = useMemo(() => keyLayout.filter((k) => !k.isBlack), [keyLayout]);
   const blackKeys = useMemo(() => keyLayout.filter((k) => k.isBlack), [keyLayout]);
 
+  const [gameTargetMidis, setGameTargetMidis] = useState<Set<number>>(() => new Set());
+
+  // In Игра ('watch') mode, compute upcoming/active keys to highlight when enabled
+  useEffect(() => {
+    if (playMode !== 'watch' || !highlightGameKeys || !isPlaying) {
+      setGameTargetMidis((prev) => (prev.size === 0 ? prev : new Set()));
+      return;
+    }
+
+    const compute = () => {
+      const now = currentTimeRef.current;
+      const cueBefore = 0.45;
+      const next = new Set<number>();
+      for (const note of song.notes) {
+        if (handFilter !== 'both' && note.hand !== handFilter) continue;
+        if (note.start <= now + cueBefore && note.start + note.duration >= now - 0.05) {
+          next.add(note.midi);
+        }
+      }
+      setGameTargetMidis((prev) => {
+        if (prev.size === next.size) {
+          let same = true;
+          for (const m of next) {
+            if (!prev.has(m)) {
+              same = false;
+              break;
+            }
+          }
+          if (same) return prev;
+        }
+        return next;
+      });
+    };
+
+    compute();
+    const id = window.setInterval(compute, 60);
+    return () => window.clearInterval(id);
+  }, [playMode, highlightGameKeys, isPlaying, song.notes, handFilter, currentTimeRef]);
+
   const targetMidiSet = useMemo(() => {
-    if (playMode !== 'learn' || !waitingGroup) return new Set<number>();
-    return new Set(waitingGroup.midiNumbers);
-  }, [playMode, waitingGroup]);
+    if (playMode === 'learn') {
+      return waitingGroup ? new Set(waitingGroup.midiNumbers) : new Set<number>();
+    }
+    return highlightGameKeys ? gameTargetMidis : new Set<number>();
+  }, [playMode, waitingGroup, highlightGameKeys, gameTargetMidis]);
 
   // Spawn rich visual effects when new burstEvents arrive
   useEffect(() => {
@@ -334,13 +379,26 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       ctx.fillRect(0, 0, cssW, cssH);
 
       // 2. Vertical piano lane columns
+      const nowTime = currentTimeRef.current;
+      const gameLaneTargets = new Set<number>();
+      if (p.playMode === 'watch' && p.highlightGameKeys && p.isPlaying) {
+        for (const note of p.song.notes) {
+          if (p.handFilter !== 'both' && note.hand !== p.handFilter) continue;
+          if (note.start <= nowTime + 0.45 && note.start + note.duration >= nowTime - 0.05) {
+            gameLaneTargets.add(note.midi);
+          }
+        }
+      }
+
       for (const k of layout) {
         if (!k.isBlack) {
           ctx.fillStyle = p.theme.canvas.laneWhite;
           ctx.fillRect(k.x, 0, k.width, cssH);
 
-          // Highlight active waiting lane with soft glowing column
-          const isTarget = p.playMode === 'learn' && p.waitingGroup?.midiNumbers.includes(k.midi);
+          // Highlight active waiting or cued game lane with soft glowing column
+          const isTarget =
+            (p.playMode === 'learn' && p.waitingGroup?.midiNumbers.includes(k.midi)) ||
+            gameLaneTargets.has(k.midi);
           const isPressed = p.activePressedMidis.has(k.midi) || p.latchedMidis.has(k.midi);
           if (isTarget || isPressed) {
             const colGrad = ctx.createLinearGradient(0, cssH, 0, 0);
@@ -362,7 +420,9 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         if (k.isBlack) {
           ctx.fillStyle = p.theme.canvas.laneBlack;
           ctx.fillRect(k.x, 0, k.width, cssH);
-          const isTarget = p.playMode === 'learn' && p.waitingGroup?.midiNumbers.includes(k.midi);
+          const isTarget =
+            (p.playMode === 'learn' && p.waitingGroup?.midiNumbers.includes(k.midi)) ||
+            gameLaneTargets.has(k.midi);
           if (isTarget) {
             const colGrad = ctx.createLinearGradient(0, cssH, 0, cssH * 0.25);
             colGrad.addColorStop(0, p.theme.canvas.hitGlow.replace(/[\d.]+\)$/, '0.32)'));
@@ -374,7 +434,6 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       }
 
       // 3. Subtle horizontal beat lines
-      const nowTime = currentTimeRef.current;
       const pxPerSec = (cssH - 10) / LOOKAHEAD_SEC;
       const beatDur = 60 / Math.max(40, p.song.bpm);
       const firstBeat = Math.floor(nowTime / beatDur) * beatDur;

@@ -3,6 +3,12 @@ export interface MidiDeviceInfo {
   name: string;
 }
 
+export interface MidiOutputInfo {
+  id: string;
+  name: string;
+  output: MIDIOutput;
+}
+
 export interface WebMidiController {
   supported: boolean;
   devices: MidiDeviceInfo[];
@@ -13,13 +19,35 @@ export function isWebMidiSupported(): boolean {
   return typeof navigator !== 'undefined' && typeof navigator.requestMIDIAccess === 'function';
 }
 
+export function pickPreferredGmOutput(outputs: MidiOutputInfo[], preferredId?: string): MidiOutputInfo | null {
+  if (outputs.length === 0) return null;
+  if (preferredId) {
+    const exact = outputs.find((o) => o.id === preferredId);
+    if (exact) return exact;
+  }
+  const gmMatch = outputs.find((o) =>
+    /microsoft gs|wavetable|gm|general midi|synth/i.test(o.name)
+  );
+  return gmMatch || outputs[0];
+}
+
+function collectOutputs(midiAccess: MIDIAccess): MidiOutputInfo[] {
+  const list: MidiOutputInfo[] = [];
+  midiAccess.outputs.forEach((output) => {
+    list.push({ id: output.id, name: output.name || 'MIDI-выход', output });
+  });
+  return list;
+}
+
 export async function connectWebMidi(
   onNoteOn: (midi: number, velocity: number) => void,
   onNoteOff: (midi: number) => void,
-  onDevicesChange: (devices: MidiDeviceInfo[]) => void
+  onDevicesChange: (devices: MidiDeviceInfo[]) => void,
+  onOutputsChange?: (outputs: MidiOutputInfo[]) => void
 ): Promise<() => void> {
   if (!isWebMidiSupported()) {
     onDevicesChange([]);
+    onOutputsChange?.([]);
     return () => undefined;
   }
 
@@ -39,17 +67,18 @@ export async function connectWebMidi(
     }
   };
 
-  const syncInputs = () => {
+  const syncAll = () => {
     const list: MidiDeviceInfo[] = [];
     midiAccess.inputs.forEach((input) => {
       list.push({ id: input.id, name: input.name || 'MIDI-клавиатура' });
       input.onmidimessage = handleMessage;
     });
     onDevicesChange(list);
+    onOutputsChange?.(collectOutputs(midiAccess));
   };
 
-  syncInputs();
-  midiAccess.onstatechange = syncInputs;
+  syncAll();
+  midiAccess.onstatechange = syncAll;
 
   return () => {
     midiAccess.onstatechange = null;

@@ -24,7 +24,13 @@ import { THEME_LIST, THEMES } from './data/themes';
 import { buildLearningGroups, parseMidiFile } from './lib/midiParser';
 import { formatTime, getMidiRange, PC_KEY_OFFSETS } from './lib/noteUtils';
 import { pianoAudio } from './lib/pianoAudio';
-import { connectWebMidi, isWebMidiSupported, MidiDeviceInfo } from './lib/webMidi';
+import {
+  connectWebMidi,
+  isWebMidiSupported,
+  MidiDeviceInfo,
+  MidiOutputInfo,
+  pickPreferredGmOutput,
+} from './lib/webMidi';
 import { LearningMenuModal } from './components/LearningMenuModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { BurstEvent, PianoStage } from './components/PianoStage';
@@ -52,12 +58,16 @@ const DEFAULT_SETTINGS: AppSettings = {
   enableBearPranks: true,
   playMode: 'learn',
   handFilter: 'both',
+  highlightGameKeys: true,
   noteLabelMode: 'solfege',
   showPcKeys: true,
   keyboardRange: 'standard',
   tempoScale: 1,
   volume: 0.72,
   soundEnabled: true,
+  audioOutput: 'synth',
+  gmInstrument: 'piano',
+  midiOutputId: '',
 };
 
 function loadSettings(): AppSettings {
@@ -113,6 +123,7 @@ export default function App() {
 
   const [midiSupported] = useState<boolean>(() => isWebMidiSupported());
   const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>([]);
+  const [midiOutputs, setMidiOutputs] = useState<MidiOutputInfo[]>([]);
   const midiCleanupRef = useRef<(() => void) | null>(null);
 
   const activeSong = useMemo(
@@ -658,7 +669,7 @@ export default function App() {
     };
   }, [pcBaseMidi]);
 
-  // Web MIDI API connection (auto-try on mount if supported & user clicks button)
+  // Web MIDI API connection (inputs + outputs for GM Windows synth)
   const handleConnectMidi = useCallback(async () => {
     try {
       if (midiCleanupRef.current) {
@@ -668,13 +679,32 @@ export default function App() {
       const cleanup = await connectWebMidi(
         (midi, vel) => noteOnRef.current(midi, vel, 'midi'),
         (midi) => noteOffRef.current(midi),
-        (devs) => setMidiDevices(devs)
+        (devs) => setMidiDevices(devs),
+        (outs) => setMidiOutputs(outs)
       );
       midiCleanupRef.current = cleanup;
     } catch {
       setMidiDevices([]);
+      setMidiOutputs([]);
     }
   }, []);
+
+  // Keep pianoAudio output engine synced with selected mode, GM instrument, and MIDI output port
+  useEffect(() => {
+    const preferred = pickPreferredGmOutput(midiOutputs, settings.midiOutputId);
+    pianoAudio.setOutputConfig(
+      settings.audioOutput,
+      settings.gmInstrument,
+      preferred ? preferred.output : null
+    );
+  }, [settings.audioOutput, settings.gmInstrument, settings.midiOutputId, midiOutputs]);
+
+  // If user saved GM mode, try connecting Web MIDI once on mount to find Microsoft GS Wavetable Synth
+  useEffect(() => {
+    if (settings.audioOutput === 'gm' && midiSupported && midiOutputs.length === 0) {
+      handleConnectMidi();
+    }
+  }, [settings.audioOutput, midiSupported, midiOutputs.length, handleConnectMidi]);
 
   useEffect(() => {
     return () => {
@@ -1135,6 +1165,7 @@ export default function App() {
           theme={theme}
           playMode={settings.playMode}
           handFilter={settings.handFilter}
+          highlightGameKeys={settings.highlightGameKeys}
           noteLabelMode={settings.noteLabelMode}
           showPcKeys={settings.showPcKeys}
           minMidi={minMidi}
@@ -1158,6 +1189,12 @@ export default function App() {
       <LearningMenuModal
         isOpen={isMenuOpen}
         settings={settings}
+        midiOutputs={midiOutputs}
+        onRequestGmOutputs={handleConnectMidi}
+        onPreviewSound={() => {
+          pianoAudio.unlock();
+          pianoAudio.previewInstrument();
+        }}
         onChange={updateSettings}
         onStart={handleStartFromMenu}
         onClose={() => setIsMenuOpen(false)}

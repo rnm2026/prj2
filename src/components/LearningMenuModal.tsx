@@ -7,15 +7,20 @@ import {
   Play,
   SlidersHorizontal,
   UserRound,
+  Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { CHARACTER_LIST, CHARACTERS, formatPhrase } from '../data/characters';
 import { THEME_LIST } from '../data/themes';
+import { GM_INSTRUMENTS } from '../lib/pianoAudio';
+import { MidiOutputInfo } from '../lib/webMidi';
 import {
   AppSettings,
+  AudioOutputMode,
   CharacterId,
   CharacterSelection,
+  GmInstrumentId,
   HandFilter,
   KeyboardRangeId,
   NoteLabelMode,
@@ -27,6 +32,9 @@ import {
 interface LearningMenuModalProps {
   isOpen: boolean;
   settings: AppSettings;
+  midiOutputs: MidiOutputInfo[];
+  onRequestGmOutputs: () => void;
+  onPreviewSound: () => void;
   onChange: (patch: Partial<AppSettings>) => void;
   onStart: () => void;
   onClose: () => void;
@@ -35,6 +43,9 @@ interface LearningMenuModalProps {
 export const LearningMenuModal: React.FC<LearningMenuModalProps> = ({
   isOpen,
   settings,
+  midiOutputs,
+  onRequestGmOutputs,
+  onPreviewSound,
   onChange,
   onStart,
   onClose,
@@ -628,6 +639,130 @@ export const LearningMenuModal: React.FC<LearningMenuModalProps> = ({
               </select>
             </div>
           </div>
+
+          {/* Row 5: Sound Output (Built-in Synth or Windows GM MIDI) */}
+          <div
+            className="pt-4 border-t grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="lg:col-span-4">
+              <div className="flex items-center gap-1.5 text-xs font-semibold mb-2" style={{ color: 'var(--ink-secondary)' }}>
+                <Volume2 size={13} />
+                Вывод звука
+              </div>
+              <div
+                className="grid grid-cols-2 p-1 rounded-xl gap-1"
+                style={{ backgroundColor: 'var(--bg-app)' }}
+              >
+                {(
+                  [
+                    ['synth', 'Синт (встр.)'],
+                    ['gm', 'GM Windows'],
+                  ] as [AudioOutputMode, string][]
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => {
+                      onChange({ audioOutput: val });
+                      if (val === 'gm') {
+                        onRequestGmOutputs();
+                      }
+                    }}
+                    className="py-1.5 px-2 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                    style={{
+                      backgroundColor: settings.audioOutput === val ? 'var(--bg-surface)' : 'transparent',
+                      color: settings.audioOutput === val ? 'var(--accent)' : 'var(--ink-secondary)',
+                      boxShadow: settings.audioOutput === val ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {settings.audioOutput === 'gm' && (
+              <>
+                <div className="lg:col-span-4">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold mb-2" style={{ color: 'var(--ink-secondary)' }}>
+                    <Music size={13} />
+                    Инструмент GM
+                  </div>
+                  <div
+                    className="grid grid-cols-3 p-1 rounded-xl gap-1"
+                    style={{ backgroundColor: 'var(--bg-app)' }}
+                  >
+                    {GM_INSTRUMENTS.map((inst) => (
+                      <button
+                        key={inst.id}
+                        type="button"
+                        onClick={() => {
+                          onChange({ gmInstrument: inst.id as GmInstrumentId });
+                          window.setTimeout(onPreviewSound, 60);
+                        }}
+                        className="py-1.5 px-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                        style={{
+                          backgroundColor: settings.gmInstrument === inst.id ? 'var(--bg-surface)' : 'transparent',
+                          color: settings.gmInstrument === inst.id ? 'var(--accent)' : 'var(--ink-secondary)',
+                          boxShadow: settings.gmInstrument === inst.id ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+                        }}
+                      >
+                        {inst.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-4">
+                  <div className="text-xs font-semibold mb-2" style={{ color: 'var(--ink-secondary)' }}>
+                    MIDI-выход Windows
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Выбор MIDI-выхода"
+                      value={settings.midiOutputId}
+                      onChange={(e) => onChange({ midiOutputId: e.target.value })}
+                      className="flex-1 min-w-0 h-9 px-2.5 rounded-xl border text-xs font-medium cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--bg-app)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--ink-primary)',
+                      }}
+                    >
+                      <option value="">
+                        {midiOutputs.length > 0
+                          ? `Авто (${midiOutputs.find((o) => /microsoft gs|wavetable|gm|synth/i.test(o.name))?.name || midiOutputs[0].name})`
+                          : 'Не найден (звучит синт)'}
+                      </option>
+                      {midiOutputs.map((out) => (
+                        <option key={out.id} value={out.id}>
+                          {out.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={onPreviewSound}
+                      className="h-9 px-3 rounded-xl border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:opacity-80"
+                      style={{
+                        backgroundColor: 'var(--bg-app)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--ink-primary)',
+                      }}
+                    >
+                      Тест
+                    </button>
+                  </div>
+                  {midiOutputs.length === 0 && (
+                    <div className="text-[11px] mt-1.5" style={{ color: 'var(--ink-muted)' }}>
+                      GM Windows доступен в Chrome/Edge и в portable .exe (пока работает встроенный синт).
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Footer CTA */}
@@ -638,19 +773,35 @@ export const LearningMenuModal: React.FC<LearningMenuModalProps> = ({
             borderColor: 'var(--border-subtle)',
           }}
         >
-          <label
-            className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
-            <input
-              type="checkbox"
-              checked={settings.showPcKeys}
-              onChange={(e) => onChange({ showPcKeys: e.target.checked })}
-              className="w-4 h-4 cursor-pointer"
-              style={{ accentColor: 'var(--accent)' }}
-            />
-            <span>Подсказки клавиш компьютера (A–L, Z/X — октава)</span>
-          </label>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <label
+              className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              <input
+                type="checkbox"
+                checked={settings.highlightGameKeys}
+                onChange={(e) => onChange({ highlightGameKeys: e.target.checked })}
+                className="w-4 h-4 cursor-pointer"
+                style={{ accentColor: 'var(--accent)' }}
+              />
+              <span>Подсвечивать клавиши в игре</span>
+            </label>
+
+            <label
+              className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              <input
+                type="checkbox"
+                checked={settings.showPcKeys}
+                onChange={(e) => onChange({ showPcKeys: e.target.checked })}
+                className="w-4 h-4 cursor-pointer"
+                style={{ accentColor: 'var(--accent)' }}
+              />
+              <span>Подсказки клавиш компьютера (A–L, Z/X — октава)</span>
+            </label>
+          </div>
 
           <button
             type="button"

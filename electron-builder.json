@@ -15,21 +15,10 @@
       {
         "target": "portable",
         "arch": ["x64"]
-      },
-      {
-        "target": "nsis",
-        "arch": ["x64"]
       }
     ]
   },
   "portable": {
     "artifactName": "Neothesia-Learning-${version}-portable.${ext}"
-  },
-  "nsis": {
-    "artifactName": "Neothesia-Learning-${version}-setup.${ext}",
-    "oneClick": false,
-    "allowToChangeInstallationDirectory": true,
-    "createDesktopShortcut": true,
-    "createStartMenuShortcut": true
   }
 }

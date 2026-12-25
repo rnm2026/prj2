@@ -1,12 +1,38 @@
+import { AudioOutputMode, GmInstrumentId } from '../types';
+
+export interface GmInstrumentInfo {
+  id: GmInstrumentId;
+  name: string;
+  program: number; // GM 0-indexed Program Change number
+}
+
+export const GM_INSTRUMENTS: GmInstrumentInfo[] = [
+  { id: 'piano', name: 'Пианино', program: 0 },
+  { id: 'accordion', name: 'Аккордеон', program: 21 },
+  { id: 'celesta', name: 'Челеста', program: 8 },
+];
+
+const GM_PROGRAM_BY_ID: Record<GmInstrumentId, number> = {
+  piano: 0,
+  celesta: 8,
+  accordion: 21,
+};
+
 /**
- * Warm Web Audio API piano synthesizer with zero external sample dependencies.
+ * Dual audio engine:
+ * 1) Built-in warm Web Audio API piano synthesizer (zero external samples).
+ * 2) Windows / Web MIDI GM output (e.g. Microsoft GS Wavetable Synth) with Program Change.
  */
 class PianoAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private activeVoices = new Map<number, { stop: () => void }>();
+  private gmTimers = new Map<number, number>();
   private volume = 0.72;
   private enabled = true;
+  private outputMode: AudioOutputMode = 'synth';
+  private gmInstrument: GmInstrumentId = 'piano';
+  private midiOutput: MIDIOutput | null = null;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -36,7 +62,40 @@ class PianoAudioEngine {
   }
 
   public unlock(): void {
-    this.ensureContext();
+    if (this.outputMode === 'synth' || !this.midiOutput) {
+      this.ensureContext();
+    }
+  }
+
+  public setOutputConfig(
+    mode: AudioOutputMode,
+    gmInstrument: GmInstrumentId,
+    midiOutput: MIDIOutput | null
+  ): void {
+    const modeChanged = this.outputMode !== mode || this.midiOutput !== midiOutput;
+    if (modeChanged) {
+      this.stopAll();
+    }
+    this.outputMode = mode;
+    this.gmInstrument = gmInstrument;
+    this.midiOutput = midiOutput;
+
+    if (mode === 'gm' && midiOutput) {
+      this.sendGmProgramChange(GM_PROGRAM_BY_ID[gmInstrument]);
+    }
+  }
+
+  private sendGmProgramChange(program: number): void {
+    if (!this.midiOutput) return;
+    try {
+      this.midiOutput.send([0xc0, Math.max(0, Math.min(127, program))]);
+    } catch {
+      // Ignore transient MIDI port errors
+    }
+  }
+
+  private isUsingGm(): boolean {
+    return this.outputMode === 'gm' && this.midiOutput !== null;
   }
 
   public setVolume(vol: number): void {
@@ -48,6 +107,9 @@ class PianoAudioEngine {
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
+    if (!enabled) {
+      this.stopAll();
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.enabled ? this.volume : 0, this.ctx.currentTime, 0.02);
     }
@@ -59,14 +121,39 @@ class PianoAudioEngine {
 
   public noteOn(midi: number, velocity = 0.8, autoStopAfterSec?: number): void {
     if (!this.enabled) return;
+
+    const safeMidi = Math.max(0, Math.min(127, Math.round(midi)));
+    const vel = Math.max(0.15, Math.min(1, velocity));
+
+    if (this.isUsingGm() && this.midiOutput) {
+      this.noteOff(safeMidi);
+      const midiVel = Math.max(12, Math.min(127, Math.round(vel * this.volume * 127)));
+      let sent = false;
+      try {
+        this.midiOutput.send([0x90, safeMidi, midiVel]);
+        sent = true;
+      } catch {
+        sent = false;
+      }
+      if (sent) {
+        if (typeof autoStopAfterSec === 'number' && autoStopAfterSec > 0) {
+          const timer = window.setTimeout(() => {
+            this.gmTimers.delete(safeMidi);
+            this.noteOff(safeMidi);
+          }, Math.max(120, autoStopAfterSec * 1000));
+          this.gmTimers.set(safeMidi, timer);
+        }
+        return;
+      }
+    }
+
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
 
-    this.noteOff(midi);
+    this.noteOff(safeMidi);
 
     const now = ctx.currentTime;
-    const freq = this.midiToFreq(midi);
-    const vel = Math.max(0.15, Math.min(1, velocity));
+    const freq = this.midiToFreq(safeMidi);
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, now);
@@ -76,7 +163,7 @@ class PianoAudioEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(7200, 1400 + vel * 2800 + (midi - 48) * 55), now);
+    filter.frequency.setValueAtTime(Math.min(7200, 1400 + vel * 2800 + (safeMidi - 48) * 55), now);
     filter.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 2.2), now + 1.8);
 
     const osc1 = ctx.createOscillator();
@@ -95,7 +182,7 @@ class PianoAudioEngine {
     osc3.type = 'sine';
     osc3.frequency.setValueAtTime(freq * 0.5, now);
     const osc3Gain = ctx.createGain();
-    osc3Gain.gain.value = midi >= 60 ? 0.08 : 0.14;
+    osc3Gain.gain.value = safeMidi >= 60 ? 0.08 : 0.14;
 
     osc1.connect(filter);
     osc2.connect(osc2Gain);
@@ -126,12 +213,12 @@ class PianoAudioEngine {
       } catch {
         // already stopped
       }
-      if (this.activeVoices.get(midi)?.stop === stop) {
-        this.activeVoices.delete(midi);
+      if (this.activeVoices.get(safeMidi)?.stop === stop) {
+        this.activeVoices.delete(safeMidi);
       }
     };
 
-    this.activeVoices.set(midi, { stop });
+    this.activeVoices.set(safeMidi, { stop });
 
     if (typeof autoStopAfterSec === 'number' && autoStopAfterSec > 0) {
       window.setTimeout(stop, Math.max(120, autoStopAfterSec * 1000));
@@ -139,16 +226,51 @@ class PianoAudioEngine {
   }
 
   public noteOff(midi: number): void {
-    const voice = this.activeVoices.get(midi);
+    const safeMidi = Math.max(0, Math.min(127, Math.round(midi)));
+    const gmTimer = this.gmTimers.get(safeMidi);
+    if (gmTimer !== undefined) {
+      window.clearTimeout(gmTimer);
+      this.gmTimers.delete(safeMidi);
+    }
+    if (this.midiOutput) {
+      try {
+        this.midiOutput.send([0x80, safeMidi, 0]);
+      } catch {
+        // ignore
+      }
+    }
+    const voice = this.activeVoices.get(safeMidi);
     if (voice) {
       voice.stop();
     }
   }
 
   public stopAll(): void {
+    for (const timer of this.gmTimers.values()) {
+      window.clearTimeout(timer);
+    }
+    this.gmTimers.clear();
+    if (this.midiOutput) {
+      try {
+        this.midiOutput.send([0xb0, 123, 0]); // All Notes Off
+      } catch {
+        // ignore
+      }
+    }
     for (const voice of Array.from(this.activeVoices.values())) {
       voice.stop();
     }
+  }
+
+  public previewInstrument(): void {
+    if (!this.enabled) return;
+    if (this.isUsingGm()) {
+      this.sendGmProgramChange(GM_PROGRAM_BY_ID[this.gmInstrument]);
+    }
+    const notes = [60, 64, 67, 72];
+    notes.forEach((n, idx) => {
+      window.setTimeout(() => this.noteOn(n, 0.72, 0.45), idx * 110);
+    });
   }
 
   public playVictoryChime(): void {

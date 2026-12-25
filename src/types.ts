@@ -19,6 +19,8 @@ export type PlayMode = 'learn' | 'watch';
 export type HandFilter = 'both' | 'right' | 'left';
 export type NoteLabelMode = 'solfege' | 'letter' | 'off';
 export type KeyboardRangeId = 'compact' | 'standard' | 'wide' | 'full';
+export type AudioOutputMode = 'synth' | 'gm';
+export type GmInstrumentId = 'piano' | 'accordion' | 'celesta';
 
 export interface ThemePalette {
   id: ThemeId;
@@ -133,12 +135,16 @@ export interface AppSettings {
   enableBearPranks: boolean;
   playMode: PlayMode;
   handFilter: HandFilter;
+  highlightGameKeys: boolean;
   noteLabelMode: NoteLabelMode;
   showPcKeys: boolean;
   keyboardRange: KeyboardRangeId;
   tempoScale: number; // 0.3..1.5
   volume: number; // 0..1
   soundEnabled: boolean;
+  audioOutput: AudioOutputMode;
+  gmInstrument: GmInstrumentId;
+  midiOutputId: string;
 }
 
 export interface PlayStats {
