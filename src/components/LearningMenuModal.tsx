@@ -520,7 +520,7 @@ export const LearningMenuModal: React.FC<LearningMenuModalProps> = ({
                 {(
                   [
                     ['learn', 'Обучение'],
-                    ['watch', 'Просмотр'],
+                    ['watch', 'Игра'],
                   ] as [PlayMode, string][]
                 ).map(([val, label]) => (
                   <button
@@ -569,6 +569,9 @@ export const LearningMenuModal: React.FC<LearningMenuModalProps> = ({
                     {label}
                   </button>
                 ))}
+              </div>
+              <div className="text-[11px] mt-1.5" style={{ color: 'var(--ink-muted)' }}>
+                Правая — мелодия, левая — аккомпанемент
               </div>
             </div>
 

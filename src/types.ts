@@ -146,6 +146,7 @@ export interface PlayStats {
   totalGroups: number;
   correctNotes: number;
   missCount: number;
+  missedNotes: number;
   prankCount: number;
   streak: number;
   maxStreak: number;

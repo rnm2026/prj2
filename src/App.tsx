@@ -12,6 +12,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Settings,
   Upload,
   Usb,
   Volume2,
@@ -81,6 +82,7 @@ function emptyStats(totalGroups: number): PlayStats {
     totalGroups,
     correctNotes: 0,
     missCount: 0,
+    missedNotes: 0,
     prankCount: 0,
     streak: 0,
     maxStreak: 0,
@@ -148,6 +150,9 @@ export default function App() {
   const watchNoteCursorRef = useRef<number>(0);
   const burstIdRef = useRef<number>(1);
   const reactionIdRef = useRef<number>(1);
+  const lastReactionAtRef = useRef<number>(0);
+  const gameHitIdsRef = useRef<Set<string>>(new Set());
+  const gamePassedIdsRef = useRef<Set<string>>(new Set());
   const streakRef = useRef<number>(0);
   const reactionTimerRef = useRef<number | null>(null);
   const missFlashTimerRef = useRef<number | null>(null);
@@ -230,9 +235,15 @@ export default function App() {
   );
 
   const triggerReaction = useCallback(
-    (kind: CompanionReaction['kind'], streak?: number) => {
+    (kind: CompanionReaction['kind'], streak?: number, force = false) => {
       const s = settingsRef.current;
-      if (s.focusedCharacter === 'none') return;
+      if (s.playMode === 'watch' || s.focusedCharacter === 'none') return;
+
+      const nowMs = Date.now();
+      // Keep plain praise visible long enough for children to finish reading instead of flickering
+      if (!force && kind === 'praise' && nowMs - lastReactionAtRef.current < 1600) {
+        return;
+      }
 
       const isPrank = kind === 'prank';
       const charId = pickCharacterForReaction(isPrank);
@@ -249,6 +260,7 @@ export default function App() {
       const msg = formatPhrase(pickRandom(pool), s.userName, s.userGender, streak);
       const showHearts = kind === 'praise' || kind === 'chord' || kind === 'streak' || kind === 'prank';
 
+      lastReactionAtRef.current = nowMs;
       setReaction({
         id: reactionIdRef.current++,
         characterId: charId,
@@ -256,13 +268,14 @@ export default function App() {
         message: msg,
         showHearts,
         isPrank,
-        timestamp: Date.now(),
+        timestamp: nowMs,
       });
 
       if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
+      // Generous reading time for kids (5.2s normal, 6.5s jokes)
       reactionTimerRef.current = window.setTimeout(() => {
         setReaction(null);
-      }, isPrank ? 3600 : 2500);
+      }, isPrank ? 6500 : 5200);
     },
     [pickCharacterForReaction]
   );
@@ -274,6 +287,9 @@ export default function App() {
       groupIndexRef.current = 0;
       watchNoteCursorRef.current = 0;
       streakRef.current = 0;
+      lastReactionAtRef.current = 0;
+      gameHitIdsRef.current = new Set();
+      gamePassedIdsRef.current = new Set();
       latchedMidisRef.current = new Set();
       setLatchedMidis(new Set());
       setWaitingGroupIdx(0);
@@ -292,6 +308,14 @@ export default function App() {
     resetPlayback(false);
   }, [activeSongId, settings.handFilter, resetPlayback]);
 
+  // Hide any active companion bubble when switching into Игра ('watch') mode
+  useEffect(() => {
+    if (settings.playMode === 'watch') {
+      if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
+      setReaction(null);
+    }
+  }, [settings.playMode]);
+
   // Unified user note press handler (mouse, touch, PC keyboard, Web MIDI)
   const handleUserNoteOn = useCallback(
     (midi: number, velocity = 0.85, _source?: 'mouse' | 'touch' | 'pc' | 'midi') => {
@@ -306,7 +330,48 @@ export default function App() {
       const s = settingsRef.current;
       const groups = learningGroupsRef.current;
 
-      if (s.playMode !== 'learn' || groups.length === 0 || groupIndexRef.current >= groups.length) {
+      // Game ('watch') mode: real-time hit / miss analysis against falling notes!
+      if (s.playMode === 'watch') {
+        if (!isPlayingRef.current) {
+          pushBurst(midi, 'normal');
+          return;
+        }
+        const nowTime = currentTimeRef.current;
+        const hitWindow = 0.42;
+        const candidates = activeSongRef.current.notes.filter(
+          (n) =>
+            (s.handFilter === 'both' || n.hand === s.handFilter) &&
+            !gameHitIdsRef.current.has(n.id) &&
+            Math.abs(n.start - nowTime) <= hitWindow
+        );
+        const matched = candidates.find((n) => n.midi === midi);
+        if (matched) {
+          gameHitIdsRef.current.add(matched.id);
+          pushBurst(midi, 'chord');
+          const nextStreak = streakRef.current + 1;
+          streakRef.current = nextStreak;
+          setStats((prev) => ({
+            ...prev,
+            correctNotes: prev.correctNotes + 1,
+            streak: nextStreak,
+            maxStreak: Math.max(prev.maxStreak, nextStreak),
+          }));
+        } else {
+          pushBurst(midi, 'miss');
+          setRecentMissMidi(midi);
+          if (missFlashTimerRef.current) window.clearTimeout(missFlashTimerRef.current);
+          missFlashTimerRef.current = window.setTimeout(() => setRecentMissMidi(null), 380);
+          streakRef.current = 0;
+          setStats((prev) => ({
+            ...prev,
+            missCount: prev.missCount + 1,
+            streak: 0,
+          }));
+        }
+        return;
+      }
+
+      if (groups.length === 0 || groupIndexRef.current >= groups.length) {
         pushBurst(midi, 'normal');
         return;
       }
@@ -421,14 +486,14 @@ export default function App() {
               prankCount: prev.prankCount + 1,
               streak: 0,
             }));
-            triggerReaction('prank');
+            triggerReaction('prank', undefined, true);
           } else {
             setStats((prev) => ({
               ...prev,
               missCount: prev.missCount + 1,
               streak: 0,
             }));
-            triggerReaction(isNearMiss ? 'near_miss' : 'miss');
+            triggerReaction(isNearMiss ? 'near_miss' : 'miss', undefined, true);
           }
         } else {
           pushBurst(midi, 'normal');
@@ -480,7 +545,7 @@ export default function App() {
           currentTimeRef.current = Math.min(song.duration, currentTimeRef.current + dt * s.tempoScale);
         }
       } else {
-        // Watch mode: play notes automatically with sparkles!
+        // Game ('watch') mode: play melody notes and track passed unhit notes (no companion phrases)
         const prevTime = currentTimeRef.current;
         const nextTime = prevTime + dt * s.tempoScale;
         currentTimeRef.current = nextTime;
@@ -495,6 +560,27 @@ export default function App() {
             pianoAudio.noteOn(note.midi, note.velocity, note.duration / s.tempoScale);
             pushBurst(note.midi, 'normal');
           }
+        }
+
+        // Count notes that scrolled past the hit window without being pressed
+        let newlyMissed = 0;
+        for (const n of filteredNotes) {
+          if (
+            n.start < nextTime - 0.45 &&
+            !gameHitIdsRef.current.has(n.id) &&
+            !gamePassedIdsRef.current.has(n.id)
+          ) {
+            gamePassedIdsRef.current.add(n.id);
+            newlyMissed++;
+          }
+        }
+        if (newlyMissed > 0) {
+          streakRef.current = 0;
+          setStats((prev) => ({
+            ...prev,
+            missedNotes: prev.missedNotes + newlyMissed,
+            streak: 0,
+          }));
         }
 
         if (nextTime >= song.duration) {
@@ -619,6 +705,8 @@ export default function App() {
     );
     const nextWatch = filtered.findIndex((n) => n.start >= newTime - 0.05);
     watchNoteCursorRef.current = nextWatch === -1 ? filtered.length : nextWatch;
+    gameHitIdsRef.current = new Set();
+    gamePassedIdsRef.current = new Set();
   };
 
   // Upload custom .mid file
@@ -899,9 +987,35 @@ export default function App() {
                 color: settings.playMode === 'watch' ? 'var(--accent)' : 'var(--ink-secondary)',
               }}
             >
-              Просмотр
+              Игра
             </button>
           </div>
+
+          {/* Accompaniment On/Off Toggle (off = learn & check melody only) */}
+          <button
+            type="button"
+            onClick={() =>
+              updateSettings({
+                handFilter: settings.handFilter === 'right' ? 'both' : 'right',
+              })
+            }
+            title={
+              settings.handFilter === 'right'
+                ? 'Аккомпанемент выключен: играется и проверяется только мелодия'
+                : 'Нажмите, чтобы выключить аккомпанемент и учить только мелодию'
+            }
+            className="px-2.5 py-1 rounded-xl font-medium whitespace-nowrap cursor-pointer transition-colors border shrink-0"
+            style={{
+              backgroundColor:
+                settings.handFilter === 'right' ? 'var(--bg-surface)' : 'var(--accent-soft)',
+              color:
+                settings.handFilter === 'right' ? 'var(--ink-secondary)' : 'var(--accent)',
+              borderColor:
+                settings.handFilter === 'right' ? 'var(--border-subtle)' : 'var(--accent)',
+            }}
+          >
+            {settings.handFilter === 'right' ? 'Без аккомп.' : 'Аккомп.'}
+          </button>
 
           {/* Tempo Slider */}
           <label className="hidden sm:flex items-center gap-2 whitespace-nowrap" style={{ color: 'var(--ink-secondary)' }}>
@@ -920,31 +1034,65 @@ export default function App() {
             </span>
           </label>
 
-          {/* Quiet Unboxed Stats */}
+          {/* Quiet Unboxed Stats with LIVE Accuracy */}
           <div className="hidden md:flex items-center gap-2 whitespace-nowrap tabular-nums" style={{ color: 'var(--ink-secondary)' }}>
             <span>
               {settings.userName.trim() || (settings.userGender === 'girl' ? 'Подруга' : 'Друг')}
             </span>
             <span aria-hidden="true" style={{ color: 'var(--ink-muted)' }}>·</span>
             <span>{currentCharLabel}</span>
-            {settings.playMode === 'learn' && (
-              <>
-                <span aria-hidden="true" style={{ color: 'var(--ink-muted)' }}>·</span>
-                <span>
-                  {stats.completedGroups}/{stats.totalGroups}
-                </span>
-                <span aria-hidden="true" style={{ color: 'var(--ink-muted)' }}>·</span>
-                <span>Серия {stats.streak}</span>
-              </>
-            )}
+            {(() => {
+              const misses =
+                settings.playMode === 'watch'
+                  ? stats.missCount + stats.missedNotes
+                  : stats.missCount;
+              const denom = stats.correctNotes + misses;
+              const liveAcc = denom > 0 ? `${Math.round((stats.correctNotes / denom) * 100)}%` : '—';
+              return (
+                <>
+                  {settings.playMode === 'learn' && (
+                    <>
+                      <span aria-hidden="true" style={{ color: 'var(--ink-muted)' }}>·</span>
+                      <span>
+                        {stats.completedGroups}/{stats.totalGroups}
+                      </span>
+                    </>
+                  )}
+                  <span aria-hidden="true" style={{ color: 'var(--ink-muted)' }}>·</span>
+                  <span>Точн. {liveAcc}</span>
+                  <span aria-hidden="true" style={{ color: 'var(--ink-muted)' }}>·</span>
+                  <span>Серия {stats.streak}</span>
+                </>
+              );
+            })()}
           </div>
+
+          {/* Settings button (always accessible during play or pause) */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsPlaying(false);
+              setIsMenuOpen(true);
+            }}
+            title="Открыть настройки (тема, персонаж, имя, руки, подписи нот)"
+            aria-label="Настройки"
+            className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border font-medium whitespace-nowrap cursor-pointer transition-colors shrink-0 hover:opacity-85"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--ink-primary)',
+            }}
+          >
+            <Settings size={14} style={{ color: 'var(--accent)' }} />
+            <span>Настройки</span>
+          </button>
 
           {/* Sound Toggle */}
           <button
             type="button"
             aria-label={settings.soundEnabled ? 'Выключить звук' : 'Включить звук'}
             onClick={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
-            className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
+            className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors shrink-0"
             style={{
               backgroundColor: 'var(--bg-surface)',
               color: settings.soundEnabled ? 'var(--ink-primary)' : 'var(--ink-muted)',
@@ -1000,7 +1148,7 @@ export default function App() {
           activePressedMidis={activePressedMidis}
           recentMissMidi={recentMissMidi}
           burstEvents={burstEvents}
-          reaction={reaction}
+          reaction={settings.playMode === 'watch' ? null : reaction}
           onUserNoteOn={handleUserNoteOn}
           onUserNoteOff={handleUserNoteOff}
         />
@@ -1026,6 +1174,7 @@ export default function App() {
       <SongCompleteModal
         isOpen={isCompleteOpen}
         songTitle={activeSong.title}
+        playMode={settings.playMode}
         userName={settings.userName}
         userGender={settings.userGender}
         focusedCharacter={settings.focusedCharacter}

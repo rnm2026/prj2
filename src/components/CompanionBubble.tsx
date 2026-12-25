@@ -27,21 +27,21 @@ export const CompanionBubble: React.FC<CompanionBubbleProps> = ({ reaction }) =>
   const particles = useMemo<FloatingParticle[]>(() => {
     if (!reaction || !reaction.showHearts) return [];
     const profile = CHARACTERS[reaction.characterId];
-    const count = reaction.kind === 'chord' || reaction.kind === 'streak' ? 12 : 8;
+    const count = reaction.kind === 'chord' || reaction.kind === 'streak' ? 14 : 10;
     const list: FloatingParticle[] = [];
     for (let i = 0; i < count; i++) {
-      const spread = (i / Math.max(1, count - 1) - 0.5) * 110;
+      const spread = (i / Math.max(1, count - 1) - 0.5) * 145;
       const isSnow = Boolean(profile.hasSnowflakes && i % 3 === 1);
       list.push({
         id: i,
-        leftPct: 16 + (i * 11) % 68,
+        leftPct: 14 + (i * 11) % 72,
         startX: spread * 0.25,
-        endX: spread + (i % 2 === 0 ? 18 : -18),
+        endX: spread + (i % 2 === 0 ? 22 : -22),
         rot: (i % 2 === 0 ? -1 : 1) * (8 + (i % 4) * 5),
         rotEnd: (i % 2 === 0 ? 1 : -1) * (14 + (i % 3) * 8),
-        duration: 1.3 + (i % 4) * 0.22,
-        delay: (i % 5) * 0.09,
-        size: 14 + (i % 3) * 5,
+        duration: 1.5 + (i % 4) * 0.28,
+        delay: (i % 5) * 0.1,
+        size: 16 + (i % 3) * 6,
         color: profile.heartColors[i % profile.heartColors.length],
         isSnow,
       });
@@ -59,12 +59,12 @@ export const CompanionBubble: React.FC<CompanionBubbleProps> = ({ reaction }) =>
   return (
     <div
       key={reaction.id}
-      className="pointer-events-none select-none absolute top-4 right-4 z-20 flex flex-col items-end max-w-[300px] sm:max-w-[320px]"
+      className="pointer-events-none select-none absolute top-4 right-4 z-20 flex flex-col items-end max-w-[360px] sm:max-w-[440px]"
       aria-live="polite"
     >
       {/* Floating hearts / snowflakes rising from the character */}
       {isPositive && (
-        <div className="absolute inset-x-0 top-0 h-20 overflow-visible pointer-events-none">
+        <div className="absolute inset-x-0 top-0 h-24 overflow-visible pointer-events-none">
           {particles.map((p) => (
             <span
               key={p.id}
@@ -92,9 +92,9 @@ export const CompanionBubble: React.FC<CompanionBubbleProps> = ({ reaction }) =>
         </div>
       )}
 
-      {/* Companion Card */}
+      {/* Large, kid-friendly Companion Card */}
       <div
-        className={`relative flex items-center gap-3 rounded-2xl p-2.5 pr-4 border transition-transform ${
+        className={`relative flex items-center gap-4 rounded-3xl p-3 sm:p-3.5 pr-5 sm:pr-6 border-2 transition-transform ${
           isPositive ? 'animate-companion-pop' : 'animate-companion-wobble'
         }`}
         style={{
@@ -107,9 +107,9 @@ export const CompanionBubble: React.FC<CompanionBubbleProps> = ({ reaction }) =>
           boxShadow: 'var(--shadow-float)',
         }}
       >
-        {/* Illustrated Character Portrait */}
+        {/* Larger Illustrated Character Portrait */}
         <div
-          className="relative w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden shrink-0 border"
+          className="relative w-24 h-24 sm:w-[118px] sm:h-[118px] rounded-2xl overflow-hidden shrink-0 border"
           style={{
             backgroundColor: profile.cardTint,
             borderColor: 'rgba(0,0,0,0.06)',
@@ -125,31 +125,31 @@ export const CompanionBubble: React.FC<CompanionBubbleProps> = ({ reaction }) =>
             />
           ) : (
             <div
-              className="w-full h-full flex items-center justify-center font-display font-semibold text-xl"
+              className="w-full h-full flex items-center justify-center font-display font-semibold text-3xl"
               style={{ color: profile.accentColor }}
             >
               {profile.shortName.slice(0, 1)}
             </div>
           )}
 
-          {/* Small thumbs-up emblem on positive / prank reactions */}
+          {/* Larger thumbs-up emblem on positive / prank reactions */}
           {isPositive && (
             <div
-              className="absolute bottom-1 right-1 w-6 h-6 rounded-full flex items-center justify-center shadow-sm"
+              className="absolute bottom-1.5 right-1.5 w-8 h-8 rounded-full flex items-center justify-center shadow-md"
               style={{
                 backgroundColor: reaction.isPrank ? '#ea580c' : profile.accentColor,
                 color: '#ffffff',
               }}
               aria-hidden="true"
             >
-              <ThumbsUp size={12} strokeWidth={2.5} />
+              <ThumbsUp size={16} strokeWidth={2.5} />
             </div>
           )}
         </div>
 
-        {/* Speech Message */}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium mb-0.5">
+        {/* Big, readable Speech Message for kids */}
+        <div className="min-w-0 flex-1 py-0.5">
+          <div className="flex items-center gap-1.5 text-xs sm:text-[13px] font-bold mb-1">
             <span style={{ color: reaction.isPrank ? '#c2410c' : profile.accentColor }}>
               {profile.shortName}
             </span>
@@ -163,13 +163,13 @@ export const CompanionBubble: React.FC<CompanionBubbleProps> = ({ reaction }) =>
               <>
                 <span aria-hidden="true" style={{ color: 'var(--ink-muted)' }}>·</span>
                 <span style={{ color: 'var(--ink-muted)' }}>
-                  {reaction.kind === 'near_miss' ? 'Почти' : 'Поддержка'}
+                  {reaction.kind === 'near_miss' ? 'Почти!' : 'Поддержка'}
                 </span>
               </>
             )}
           </div>
           <p
-            className="text-[13px] sm:text-sm font-medium leading-snug"
+            className="text-base sm:text-[17px] font-semibold leading-snug"
             style={{ color: 'var(--ink-primary)' }}
           >
             {reaction.message}
