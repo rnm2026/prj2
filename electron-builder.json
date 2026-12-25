@@ -6,6 +6,7 @@
   },
   "files": [
     "dist/**/*",
+    "!dist/downloads/**",
     "electron/**/*",
     "package.json"
   ],
@@ -19,10 +20,13 @@
         "target": "nsis",
         "arch": ["x64"]
       }
-    ],
-    "artifactName": "Neothesia-Learning-${version}-${target}.${ext}"
+    ]
+  },
+  "portable": {
+    "artifactName": "Neothesia-Learning-${version}-portable.${ext}"
   },
   "nsis": {
+    "artifactName": "Neothesia-Learning-${version}-setup.${ext}",
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
