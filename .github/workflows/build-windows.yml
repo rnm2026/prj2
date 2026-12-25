@@ -15,31 +15,37 @@ jobs:
 
     steps:
       - name: Скачать код репозитория
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Установить Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Установить зависимости приложения
-        run: npm install
+        shell: bash
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Собрать веб-интерфейс (Vite)
+        shell: bash
         run: npm run build
 
       - name: Установить Electron и сборщик Windows
-        run: npm install --no-save electron electron-builder
+        shell: bash
+        run: npm install --save-dev --legacy-peer-deps --no-audit --no-fund electron electron-builder
 
       - name: Подготовить main entry для Electron
         shell: bash
         run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.main='electron/main.cjs';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');"
 
       - name: Собрать Windows .exe (portable и установщик)
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx electron-builder --config electron-builder.json --win --publish never
 
       - name: Загрузить готовый .exe в артефакты GitHub
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Neothesia-Learning-Windows-exe
           path: release/*.exe
